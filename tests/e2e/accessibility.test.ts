@@ -43,8 +43,14 @@ describe("keyboard and screen reader access", () => {
 		await page.waitForSelector(".workspace-leaf.mod-active .cm-editor", { timeout: 30000 });
 		await dismissModals(page);
 
-		const gutters = await page.locator(".cm-gutters").boundingBox();
-		const line = await page.locator(".cm-line").nth(0).boundingBox();
+		const gutters = await page
+			.locator(".workspace-leaf.mod-active .cm-gutters")
+			.first()
+			.boundingBox();
+		const line = await page
+			.locator(".workspace-leaf.mod-active .cm-line")
+			.first()
+			.boundingBox();
 		const x = gutters.x + gutters.width / 2;
 		const y = line.y + line.height / 2;
 		await page.mouse.move(x, y);
@@ -104,6 +110,8 @@ describe("keyboard and screen reader access", () => {
 
 		expect(order).toEqual([
 			'Go to "first line of the note" in the note',
+			"Reply to comment",
+			"Quote comment",
 			"Resolve",
 			"Edit comment",
 			"Delete comment",

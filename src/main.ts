@@ -159,6 +159,18 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 	private buildCore(): void {
 		this.storage = new CommentStorage(this.app.vault.adapter, {
 			dir: this.settings.storageFolder,
+			onIncoming: (comment) => {
+				if (
+					comment.author !== this.settings.author &&
+					comment.parentId &&
+					comment.content.startsWith("@{" + this.settings.author + "} ") &&
+					comment.createdAt >= this.started &&
+					!this.seen.has(comment.id)
+				) {
+					this.seen.add(comment.id);
+					this.notifyReply(comment, "New reply for you");
+				}
+			},
 			onUnreadable: (filePath, keptAt) => {
 				// No timeout: the path in the message is the only way back to those comments.
 				new Notice(describeUnreadableSidecar(filePath, keptAt), 0);
@@ -646,6 +658,8 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 		await this.saveData(this.settings);
 	}
 
+	private readonly started = Date.now();
+	private readonly seen = new Set<string>();
 	private unloaded = false;
 	private alerts = new Set<Notification>();
 
@@ -676,10 +690,17 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 			new Notice("Comment saved. " + reason[result]);
 			return;
 		}
+		this.notifyReply(comment, to.agent + " replied");
+		await this.storage.changedOnDisk(normalizePath(this.storage.dir + "/" + key + ".json"));
+		await this.refresh();
+		await this.refreshPopover();
+	}
+
+	private notifyReply(comment: Comment, title: string): void {
 		const open = () => {
 			if (!this.unloaded) inBackground("show the reply", this.showReply(comment));
 		};
-		const title = to.agent + " replied";
+
 		const message = createFragment();
 		message.createSpan({ text: title + " " });
 		message.createEl("button", { text: "View reply" }).addEventListener("click", open);
@@ -699,9 +720,6 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 				alert.close();
 			};
 		}
-		await this.storage.changedOnDisk(normalizePath(this.storage.dir + "/" + key + ".json"));
-		await this.refresh();
-		await this.refreshPopover();
 	}
 
 	private async showReply(comment: Comment): Promise<void> {
@@ -730,7 +748,21 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 	}
 
 	private async editComment(comment: Comment, content: string): Promise<boolean> {
-		return this.changeComment(comment, (stored) => withEditedContent(stored, content));
+		let notify: Comment | undefined;
+		const saved = await this.changeComment(comment, (stored) => {
+			const updated = withEditedContent(stored, content);
+			const to = address(content);
+			if (
+				!stored.resolved &&
+				stored.author === this.settings.author &&
+				to &&
+				to.agent !== address(stored.content)?.agent
+			)
+				notify = updated;
+			return updated;
+		});
+		if (saved && notify) this.created(notify);
+		return saved;
 	}
 
 	private async setResolved(root: Comment, resolved: boolean): Promise<boolean> {
