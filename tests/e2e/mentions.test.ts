@@ -23,6 +23,7 @@ describe("agent mentions", () => {
 		vault = createTempVault({ [NOTE]: BODY });
 		session = await launchObsidian(vault.path);
 		page = session.page;
+		page.setDefaultTimeout(5000);
 		await waitForWorkspace(page);
 		await enablePlugin(page, "margin-comments");
 		await page.evaluate(async (note: string) => {
@@ -89,14 +90,18 @@ describe("agent mentions", () => {
 		expect(await field.inputValue()).toBe("@Codex ");
 		await field.fill("@Codex Explain this");
 		expect(await page.locator(".inline-comment-agents").innerText()).toContain(
-			"selection and question",
+			"Note, thread and vault lookup",
 		);
 		await page.locator(".inline-comment-composer .mod-cta").click();
 		await page.locator(".notice button", { hasText: "View reply" }).click({ timeout: 8000 });
 		await page.waitForSelector(".inline-comment-card.is-selected", { timeout: 5000 });
 		const card = page.locator(".inline-comment-card").first();
-		await card.locator(".inline-comment-mention").waitFor({ timeout: 5000 });
-		expect(await card.locator(".inline-comment-mention").innerText()).toBe("@Codex");
+		await card
+			.locator(".inline-comment-body .inline-comment-mention")
+			.waitFor({ timeout: 5000 });
+		expect(await card.locator(".inline-comment-body .inline-comment-mention").innerText()).toBe(
+			"@Codex",
+		);
 		expect(await card.innerText()).toContain("Synthetic answer");
 		expect(await page.evaluate(() => (window as any).alerts)).toEqual([
 			["Codex replied", "Open the comment in Obsidian."],
@@ -108,17 +113,83 @@ describe("agent mentions", () => {
 		await card.locator(".inline-comment-agent-option").click();
 		expect(await input.inputValue()).toBe("@Claude ");
 		await input.fill("@Claude review: focus");
-		expect(await card.locator(".inline-comment-agents").innerText()).toContain("entire note");
+		expect(await card.locator(".inline-comment-agents").innerText()).toContain(
+			"Review · note, thread",
+		);
 		await card.locator(".inline-comment-send").click();
 		await page.waitForFunction(() => (window as any).sent.length === 2);
+		await page.waitForFunction(
+			() => document.querySelectorAll(".inline-comment-body").length === 4,
+		);
+		const recipients = async () => page.evaluate(() => (window as any).sent);
+		expect(await recipients()).toEqual([
+			["Codex", false, "@Codex Explain this"],
+			["Claude", true, "@Claude review: focus"],
+		]);
+		await card.hover();
+		await input.fill("Why?");
+		expect(
+			await card.locator(".inline-comment-agents .inline-comment-mention").innerText(),
+		).toBe("@Claude");
+		await card.locator(".inline-comment-send").click();
+		await page.waitForFunction(
+			() => document.querySelectorAll(".inline-comment-body").length === 6,
+		);
+		expect((await recipients())[2]).toEqual(["Claude", false, "@Claude Why?"]);
+		await card.locator('[aria-label="Quote Codex"]').first().click();
+		expect(await input.inputValue()).toBe("> Synthetic answer\n\n");
+		await input.fill("> Synthetic answer\n\nExplain this.");
+		await card.locator(".inline-comment-send").click();
+		await page.waitForFunction(
+			() => document.querySelectorAll(".inline-comment-body").length === 8,
+		);
+		expect((await recipients())[3]).toEqual([
+			"Codex",
+			false,
+			"@Codex\n\n> Synthetic answer\n\nExplain this.",
+		]);
+		await card.locator('[aria-label="Reply to Claude"]').first().click();
+		expect(
+			await card.locator(".inline-comment-agents .inline-comment-mention").innerText(),
+		).toBe("@Claude");
+		await card.locator('[aria-label="Reply without notifying an agent"]').click();
+		expect(await input.getAttribute("data-recipient")).toBe("");
+		await input.fill("Look at vault and answer in context");
+		expect(await input.getAttribute("data-recipient")).toBe("");
+		await card.locator(".inline-comment-send").click();
+		await page.waitForFunction(
+			() => document.querySelectorAll(".inline-comment-body").length === 9,
+		);
+		expect((await recipients()).length).toBe(4);
+		await card.locator('[aria-label="Edit reply"]').last().click();
+		const editor = card.locator(".inline-comment-editor-input");
+		await editor.fill("Look at vault and answer in context\n@cl");
+		await card.locator(".inline-comment-editor .inline-comment-agent-option").click();
+		expect(await editor.inputValue()).toBe("Look at vault and answer in context\n@Claude ");
+		await editor.fill("Look at vault and answer in context\n@claude");
+		expect(
+			await card.locator(".inline-comment-editor .inline-comment-mention").innerText(),
+		).toBe("@Claude");
+		expect(
+			await card.locator(".inline-comment-editor .inline-comment-ink span").innerText(),
+		).toBe("@claude");
+		await card.locator('[aria-label="Save changes"]').click();
+		await page.waitForFunction(
+			() => document.querySelectorAll(".inline-comment-body").length === 10,
+		);
+		expect((await recipients())[4]).toEqual([
+			"Claude",
+			false,
+			"Look at vault and answer in context\n@claude",
+		]);
+		expect(
+			await card.locator(".inline-comment-body .inline-comment-mention").last().innerText(),
+		).toBe("@claude");
 		await page.evaluate(async (note: string) => {
 			const plugin = (window as any).app.plugins.plugins["margin-comments"];
 			const [root] = await plugin.storage.getCommentsForFile(note);
 			await plugin.editComment(root, "@Codex Edited");
 		}, NOTE);
-		expect(await page.evaluate(() => (window as any).sent)).toEqual([
-			["Codex", false, "@Codex Explain this"],
-			["Claude", true, "@Claude review: focus"],
-		]);
+		expect((await recipients()).length).toBe(5);
 	});
 });

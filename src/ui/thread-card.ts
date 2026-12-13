@@ -1,3 +1,4 @@
+import { authorAgent, quoteText, replyText, address, type Agent } from "../mentions";
 import { attachMentions } from "./mention-input";
 import { App, Component, setIcon } from "obsidian";
 import type { Comment } from "../types";
@@ -33,6 +34,7 @@ export interface ThreadActions {
 export interface CardDrafts {
 	/** What is in the thread's reply field. */
 	reply?: string;
+	recipient?: string;
 	/** What is in each open edit box, by the id of the comment it edits. */
 	edits?: ReadonlyMap<string, string>;
 }
@@ -248,19 +250,36 @@ export function renderThreadCard(
 	// The five things every comment in this card is drawn against, gathered once:
 	// passing them one by one made renderComment an eight-parameter function
 	// nobody could call without counting (typescript:S107).
-	const scope: CommentScope = { filePath, app, component, actions, options };
+	const respond = (comment: Comment, quote?: string) => replyTo(comment, quote);
+	const scope: CommentScope = {
+		filePath,
+		app,
+		component,
+		actions,
+		options,
+		respond,
+		closed: thread.root.resolved,
+	};
 	renderComment(card, thread.root, true, scope);
 	for (const reply of thread.replies) {
 		const replyEl = card.createDiv({ cls: "inline-comment-reply" });
 		renderComment(replyEl, reply, false, scope);
 	}
 
-	renderReplyBox(card, thread.root, actions, options);
+	const lastAgent = thread.root.resolved
+		? null
+		: ([thread.root, ...thread.replies]
+				.reverse()
+				.map((c) => authorAgent(c.author))
+				.find(Boolean) ?? null);
+	const replyTo = renderReplyBox(card, thread.root, actions, options, lastAgent);
 	return card;
 }
 
 /** What a card is drawn against: the same for every comment in it. */
 interface CommentScope {
+	respond: (comment: Comment, quote?: string) => void;
+	closed: boolean;
 	filePath: string;
 	app: App;
 	component: Component;
@@ -272,7 +291,7 @@ function renderComment(
 	parent: HTMLElement,
 	comment: Comment,
 	isRoot: boolean,
-	{ filePath, app, component, actions, options }: CommentScope,
+	{ filePath, app, component, actions, options, respond, closed }: CommentScope,
 ): void {
 	const meta = parent.createDiv({ cls: "inline-comment-meta" });
 	meta.createSpan({ text: comment.author || "You", cls: "inline-comment-author" });
@@ -285,6 +304,33 @@ function renderComment(
 	const body = parent.createDiv({ cls: "inline-comment-body" });
 	const showMore = renderShowMore(parent, body);
 
+	if (!closed) {
+		const name = authorAgent(comment.author) ?? comment.author.trim();
+		iconButton(buttons, {
+			icon: "reply",
+			label: name ? "Reply to " + name : "Reply to comment",
+			onClick: () => respond(comment),
+		});
+		const selection = () => {
+			const range = body.ownerDocument.getSelection();
+			return range && body.contains(range.anchorNode) && body.contains(range.focusNode)
+				? range.toString().trim()
+				: "";
+		};
+		let quoted = "";
+		const button = iconButton(buttons, {
+			icon: "quote",
+			label: name ? "Quote " + name : "Quote comment",
+			onClick: () => {
+				respond(comment, quoted || selection() || comment.content);
+				quoted = "";
+			},
+		});
+		button.addEventListener("mousedown", (event) => {
+			quoted = selection();
+			event.preventDefault();
+		});
+	}
 	// Only a thread root can be resolved: resolving a root resolves its thread.
 	if (isRoot) {
 		iconButton(buttons, {
@@ -397,7 +443,8 @@ function renderReplyBox(
 	root: Comment,
 	actions: ThreadActions,
 	options: CardOptions,
-): void {
+	recipient: Agent | null,
+): (target: Comment, quote?: string) => void {
 	const toggle = options.touch
 		? card.createEl("button", { cls: "inline-comment-reply-toggle", text: "Reply" })
 		: null;
@@ -408,6 +455,8 @@ function renderReplyBox(
 	});
 	// So a repaint can find this field's text and say which thread it belongs to.
 	input.dataset.rootId = root.id;
+	input.dataset.recipient = options.drafts?.recipient ?? recipient ?? "";
+	if (options.drafts?.recipient !== undefined) input.dataset.chosen = "true";
 	const updateMention = attachMentions(input);
 
 	const send = box.createEl("button", {
@@ -418,6 +467,8 @@ function renderReplyBox(
 
 	const reset = (): void => {
 		input.value = "";
+		delete input.dataset.chosen;
+		input.dataset.recipient = recipient ?? "";
 		updateMention();
 		input.style.removeProperty("height");
 		box.removeClass("is-active");
@@ -436,7 +487,10 @@ function renderReplyBox(
 		inBackground(
 			"send a reply",
 			actions
-				.addReply(root, content)
+				.addReply(
+					root,
+					replyText(content, (input.dataset.recipient || null) as Agent | null),
+				)
 				.then((saved) => {
 					if (!saved) return;
 					reset();
@@ -459,6 +513,7 @@ function renderReplyBox(
 
 	box.addEventListener("click", (event) => event.stopPropagation());
 	input.addEventListener("focus", () => {
+		updateMention();
 		box.addClass("is-active");
 		toggle?.hide();
 	});
@@ -472,7 +527,7 @@ function renderReplyBox(
 	input.addEventListener("blur", () => {
 		// Keep the box open while it holds a draft: collapsing it on blur would
 		// throw away half-written text the moment the pointer wandered off.
-		if (input.value.trim() === "") reset();
+		if (input.value.trim() === "" && !input.dataset.chosen) reset();
 	});
 	input.addEventListener("input", () => {
 		// Cleared before measuring: scrollHeight of an element already stretched to
@@ -489,6 +544,20 @@ function renderReplyBox(
 		event.stopPropagation();
 		submit();
 	});
+	return (target, quoted) => {
+		if (input.disabled) return;
+		const agent = authorAgent(target.author);
+		const name = target.author.replace(/[{}\r\n]/g, "").trim();
+		const before = input.value.replace(/^@(?:Claude|Codex|\{[^}]+\})(?:\s+|$)/i, "");
+		input.dataset.chosen = "true";
+		input.dataset.recipient = agent ?? "";
+		const prefix = agent || !name ? "" : "@{" + name + "} ";
+		input.value = prefix + (quoted ? quoteText(quoted) + "\n\n" : "") + before;
+		input.focus();
+		input.setSelectionRange(input.value.length, input.value.length);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.scrollIntoView({ block: "nearest" });
+	};
 }
 
 /** Swap the rendered body for a textarea in place. */
@@ -521,6 +590,7 @@ function startEditing(
 	textarea.value = draft ?? comment.content;
 	// So a repaint can find this box's text and say which comment it belongs to.
 	textarea.dataset.commentId = comment.id;
+	attachMentions(textarea, undefined, comment.content);
 
 	let onOutsidePress: ((event: MouseEvent) => void) | null = null;
 
@@ -604,6 +674,9 @@ function startEditing(
 				}
 				return;
 			}
+			// Sending the note to a newly addressed agent requires an explicit save.
+			const next = address(textarea.value);
+			if (next && next.agent !== address(comment.content)?.agent) return;
 			if (!editor.contains(event.target as Node)) save();
 		};
 		// The card's own document: in a popout window, presses never reach the main

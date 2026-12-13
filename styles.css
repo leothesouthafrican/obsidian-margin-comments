@@ -592,6 +592,8 @@
 
 .inline-comment-meta {
 	display: flex;
+	flex-wrap: wrap;
+	row-gap: var(--ic-gap-xs);
 	align-items: center;
 	gap: var(--ic-gap-sm);
 	min-height: 1.6em;
@@ -600,6 +602,7 @@
 }
 
 .inline-comment-author {
+	overflow-wrap: anywhere;
 	color: var(--text-muted);
 	font-weight: var(--font-medium);
 }
@@ -750,6 +753,7 @@
    also stops the place you write a reply being the smallest text in the card —
    it measured 10.4px against the bodies above it. */
 .inline-comment-replybox-input {
+	min-width: 0;
 	flex: 1;
 	min-height: 1.9em;
 	max-height: 12em;
@@ -1104,6 +1108,8 @@
 }
 .inline-comment-agents {
 	display: flex;
+	flex-wrap: wrap;
+	line-height: 1.35;
 	align-items: center;
 	gap: 0.55em;
 	padding-top: 0.45em;
@@ -1129,4 +1135,25 @@
 }
 .inline-comment-agent-option[aria-selected="false"]:hover {
 	background: var(--background-modifier-hover);
+}
+
+.inline-comment-agents .clickable-icon {
+	margin-left: auto;
+}
+.inline-comment-replybox,
+.inline-comment-editor {
+	position: relative;
+}
+.inline-comment-ink {
+	position: absolute;
+	overflow: hidden;
+	pointer-events: none;
+	user-select: none;
+	box-sizing: border-box;
+	color: transparent;
+}
+.inline-comment-ink span {
+	background-color: var(--interactive-accent);
+	opacity: 0.26;
+	border-radius: var(--radius-s);
 }

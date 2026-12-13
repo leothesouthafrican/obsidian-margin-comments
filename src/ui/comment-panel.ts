@@ -278,8 +278,9 @@ export class CommentPanelView extends ItemView {
 			// A disabled field is mid-write (#266), and this repaint is the one that
 			// write asked for. Its own callback clears or re-enables it, so taking a
 			// copy here would put a reply back after it had been sent.
-			if (reply && !reply.disabled && reply.value.trim() !== "") {
+			if (reply && !reply.disabled && (reply.value.trim() !== "" || reply.dataset.chosen)) {
 				forRoot(rootId).reply = reply.value;
+				forRoot(rootId).recipient = reply.dataset.recipient;
 			}
 
 			const open = Array.from(

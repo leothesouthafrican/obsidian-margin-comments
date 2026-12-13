@@ -1285,3 +1285,25 @@ describe("a custom storage folder", () => {
 		expect(await storage.getCommentSummaries()).toEqual([]);
 	});
 });
+
+it("reports only newly arrived valid comments and ignores the local writer", async () => {
+	const adapter = new MemoryAdapter();
+	const incoming: Comment[] = [];
+	const store = new CommentStorage(adapter, { onIncoming: (c) => incoming.push(c) });
+	const root = makeComment();
+	await store.saveComment(root);
+	const path = sidecarFor(root.filePath);
+	expect(await store.changedOnDisk(path)).toBe(false);
+	const reply = makeComment({
+		id: "reply",
+		author: "Visitor",
+		parentId: root.id,
+		content: "@{Reader} Thanks!",
+	});
+	await adapter.write(
+		path,
+		JSON.stringify({ version: 1, filePath: root.filePath, comments: [root, reply, null] }),
+	);
+	expect(await store.changedOnDisk(path)).toBe(true);
+	expect(incoming).toEqual([reply]);
+});

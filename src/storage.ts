@@ -168,6 +168,7 @@ function isCommentOf(filePath: string, value: unknown): value is Comment {
 }
 
 interface StorageOptions {
+	onIncoming?: (comment: Comment) => void;
 	/** Folder holding the sidecars; defaults to STORAGE_DIR. */
 	dir?: string;
 	/** Told once per unreadable sidecar, after its text has been kept at `keptAt`. */
@@ -1192,12 +1193,32 @@ export class CommentStorage {
 		return this.enqueue(changed, async () => {
 			const text = await this.readIfPresent(changed);
 			if (this.known.has(changed) && this.known.get(changed) === text) return false;
+			const previous = this.known.get(changed);
 			this.known.delete(changed);
 			// Either file can change what the all-notes view lists.
 			this.index = null;
 			if (isIndex) return true;
 
 			this.unindexable.delete(changed);
+			if (this.options.onIncoming && text) {
+				const incoming = parseSidecar(text);
+				const before = previous ? parseSidecar(previous) : null;
+				if (
+					incoming &&
+					isText(incoming.filePath) &&
+					this.sidecarPath(incoming.filePath) === changed
+				) {
+					const ids = new Set(
+						before?.comments.map((c) =>
+							isCommentOf(incoming.filePath as string, c) ? c.id : null,
+						),
+					);
+					for (const item of incoming.comments) {
+						if (isCommentOf(incoming.filePath, item) && !ids.has(item.id))
+							this.options.onIncoming(item);
+					}
+				}
+			}
 			// Copied before iterating, because the body deletes from the map it is
 			// walking. typescript:S7747 reads the spread as a pointless conversion;
 			// without it this mutates the collection it is iterating.
