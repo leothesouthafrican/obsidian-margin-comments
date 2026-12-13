@@ -1091,3 +1091,42 @@
 	background-color: transparent;
 	box-shadow: inset 0 -2px 0 0 var(--ic-highlight, var(--text-accent));
 }
+
+/* Agent addresses use the vault accent, including in popout windows. */
+.inline-comment-mention {
+	display: inline-block;
+	border-radius: var(--radius-s);
+	background: var(--background-modifier-hover);
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
+	padding: 0 0.32em;
+	white-space: nowrap;
+}
+.inline-comment-agents {
+	display: flex;
+	align-items: center;
+	gap: 0.55em;
+	padding-top: 0.45em;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.inline-comment-replybox:has(.inline-comment-agents:not(:empty)) {
+	flex-wrap: wrap;
+}
+.inline-comment-replybox .inline-comment-agents {
+	order: 3;
+	flex: 1 0 100%;
+}
+.inline-comment-agent-option {
+	cursor: pointer;
+	padding: 0.3em 0.6em;
+	border-radius: var(--radius-s);
+	color: var(--text-normal);
+}
+.inline-comment-agent-option[aria-selected="true"] {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+.inline-comment-agent-option[aria-selected="false"]:hover {
+	background: var(--background-modifier-hover);
+}

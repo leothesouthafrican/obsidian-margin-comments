@@ -22,6 +22,7 @@ const OBSIDIAN_BOUND_FILES = [
 	"src/reading/reading-marks.ts",
 	"src/reading/reading-mode.ts",
 	"src/ui/comment-panel.ts",
+	"src/ui/mention-input.ts",
 	"src/ui/render-comment-body.ts",
 	"src/ui/confirm-modal.ts",
 	"src/ui/held-modal.ts",

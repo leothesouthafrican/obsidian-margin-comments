@@ -1,4 +1,14 @@
-import { MarkdownView, Notice, Platform, Plugin, TFile, type EventRef } from "obsidian";
+import { address, deliver } from "./mentions";
+import { hashString } from "./utils";
+import {
+	MarkdownView,
+	Notice,
+	Platform,
+	Plugin,
+	TFile,
+	normalizePath,
+	type EventRef,
+} from "obsidian";
 import { listenInEveryWindow } from "./windows";
 import { EditorView } from "@codemirror/view";
 import {
@@ -266,6 +276,7 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 			openPopover,
 		});
 		this.routing = new ThreadRouting({
+			created: (comment) => this.created(comment),
 			app: this.app,
 			storage: this.storage,
 			settings: () => this.settings,
@@ -455,6 +466,9 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 	}
 
 	onunload(): void {
+		this.unloaded = true;
+		for (const alert of this.alerts) alert.close();
+		this.alerts.clear();
 		// Before anything else: a pending pass firing after teardown would reach
 		// for an editor and a store this plugin no longer owns.
 		this.refreshSoon.cancel();
@@ -632,10 +646,87 @@ export default class InlineCommentsPlugin extends Plugin implements SettingsHost
 		await this.saveData(this.settings);
 	}
 
-	private async addReply(root: Comment, content: string): Promise<boolean> {
-		return this.attempt(root.filePath, () =>
-			this.storage.saveComment(createReply(root, content, this.settings.author)),
+	private unloaded = false;
+	private alerts = new Set<Notification>();
+
+	private created(comment: Comment): void {
+		inBackground("deliver a mention", this.sendMention(comment));
+	}
+
+	private async sendMention(comment: Comment): Promise<void> {
+		const to = address(comment.content);
+		if (!to) return;
+		const key = hashString(comment.filePath);
+		const pending = deliver(to, key, comment.id, (event) =>
+			this.app.workspace.trigger("margin-comments:mention", event),
 		);
+		const timer = window.setTimeout(() => {
+			if (!this.unloaded) new Notice("Waiting for " + to.agent + "…");
+		}, 800);
+		const result = await pending;
+		window.clearTimeout(timer);
+		if (this.unloaded) return;
+		if (result !== "posted") {
+			const reason = {
+				offline: "No agent is connected on this device.",
+				failed: "The agent could not reply. Try a new mention.",
+				paused: "Agent replies are paused.",
+				cancelled: "The request was cancelled.",
+			};
+			new Notice("Comment saved. " + reason[result]);
+			return;
+		}
+		const open = () => {
+			if (!this.unloaded) inBackground("show the reply", this.showReply(comment));
+		};
+		const title = to.agent + " replied";
+		const message = createFragment();
+		message.createSpan({ text: title + " " });
+		message.createEl("button", { text: "View reply" }).addEventListener("click", open);
+		new Notice(message, 10000);
+		if (
+			Platform.isDesktop &&
+			!document.hasFocus() &&
+			typeof Notification !== "undefined" &&
+			Notification.permission === "granted"
+		) {
+			const alert = new Notification(title, { body: "Open the comment in Obsidian." });
+			this.alerts.add(alert);
+			alert.onclose = () => this.alerts.delete(alert);
+			alert.onclick = () => {
+				window.focus();
+				open();
+				alert.close();
+			};
+		}
+		await this.storage.changedOnDisk(normalizePath(this.storage.dir + "/" + key + ".json"));
+		await this.refresh();
+		await this.refreshPopover();
+	}
+
+	private async showReply(comment: Comment): Promise<void> {
+		const file = this.app.vault.getFileByPath(comment.filePath);
+		if (!file) {
+			new Notice("The note has moved or been deleted.");
+			return;
+		}
+		const workspace = this.app.workspace;
+		if (workspace.getActiveFile()?.path !== file.path)
+			await workspace.getLeaf(false).openFile(file);
+		if (!workspace.getLeavesOfType(COMMENT_PANEL_VIEW).length) await this.openPanel();
+		const leaf = workspace.getLeavesOfType(COMMENT_PANEL_VIEW)[0];
+		if (!leaf) return;
+		await workspace.revealLeaf(leaf);
+		if (leaf.view instanceof CommentPanelView)
+			await leaf.view.select(comment.parentId ?? comment.id);
+	}
+
+	private async addReply(root: Comment, content: string): Promise<boolean> {
+		return this.attempt(root.filePath, async () => {
+			const reply = createReply(root, content, this.settings.author);
+			await this.storage.saveComment(reply);
+			if (!root.resolved) this.created(reply);
+		});
 	}
 
 	private async editComment(comment: Comment, content: string): Promise<boolean> {

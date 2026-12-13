@@ -1,3 +1,4 @@
+import { attachMentions } from "../ui/mention-input";
 import { computePosition, visibleViewport, type AnchorRect } from "./floating-position";
 import { placeSheet, watchPlacement } from "./bottom-sheet";
 import { keyIntent } from "../ui/key-intent";
@@ -69,6 +70,7 @@ export class FloatingComposer {
 		});
 		textarea.value = this.options.initialValue ?? "";
 		this.textarea = textarea;
+		attachMentions(textarea, () => this.position());
 
 		const actions = el.createDiv({ cls: "inline-comment-composer-actions" });
 		const cancel = actions.createEl("button", { text: "Cancel", cls: "inline-comment-btn" });
