@@ -1,3 +1,4 @@
+import { attachMentions } from "./mention-input";
 import { App, Component, setIcon } from "obsidian";
 import type { Comment } from "../types";
 import { type Thread } from "../threads";
@@ -407,6 +408,7 @@ function renderReplyBox(
 	});
 	// So a repaint can find this field's text and say which thread it belongs to.
 	input.dataset.rootId = root.id;
+	const updateMention = attachMentions(input);
 
 	const send = box.createEl("button", {
 		cls: "inline-comment-send",
@@ -416,6 +418,7 @@ function renderReplyBox(
 
 	const reset = (): void => {
 		input.value = "";
+		updateMention();
 		input.style.removeProperty("height");
 		box.removeClass("is-active");
 		toggle?.show();
@@ -449,6 +452,7 @@ function renderReplyBox(
 	// open so it is where it was. Not focused: see CardOptions.drafts (#267).
 	if (options.drafts?.reply) {
 		input.value = options.drafts.reply;
+		updateMention();
 		box.addClass("is-active");
 		toggle?.hide();
 	}

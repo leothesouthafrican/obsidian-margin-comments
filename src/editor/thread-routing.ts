@@ -29,6 +29,7 @@ interface ThreadRoutingHost {
 		owner: Document,
 	): void;
 	refresh(): Promise<void>;
+	created(comment: Comment): void;
 }
 
 /** Answers a gutter press or the add-comment command: an existing thread, or the composer. */
@@ -277,6 +278,7 @@ export class ThreadRouting {
 			new Notice(describeFailedSave(filePath, error));
 			return false;
 		}
+		this.host.created(comment);
 		await this.host.refresh();
 		return true;
 	}

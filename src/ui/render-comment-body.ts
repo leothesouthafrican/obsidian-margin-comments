@@ -1,3 +1,4 @@
+import { styleMention } from "./mention-input";
 import { MarkdownRenderer, type App, type Component } from "obsidian";
 import {
 	CSS_VALUE_ATTRIBUTES,
@@ -157,6 +158,7 @@ export async function renderCommentBody(
 	for (const node of Array.from(holder.childNodes)) {
 		target.appendChild(target.ownerDocument.importNode(node, true));
 	}
+	styleMention(target, body);
 	rewire(target, component);
 }
 

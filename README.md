@@ -98,6 +98,8 @@ Markers stay visible without hover, controls are sized for a thumb, and threads 
 
 ### With AI agents
 
+**Agent mentions in this fork** require a [local adapter](docs/mentions.md) for delivery. Start a comment or reply with `@`, choose Codex or Claude with the arrow keys and Tab, then write your question. An ordinary request shares the selected passage and question. Use `@Claude review` or `@Codex review: check the examples` to include the full note. When the adapter posts a reply, choose **View reply** to open that thread. Without an adapter your comment stays saved locally.
+
 Comments are plain JSON in a documented format, so an AI agent such as Claude Code, or any script, can read your open threads, reply to them and resolve them. Obsidian picks up the change while it is open. Your notes stay clean: nothing is written into the Markdown for the agent to find. The [agent contract](docs/agent-contract.md) describes the files and how to write them safely.
 
 ## Get started

@@ -1,0 +1,124 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import {
+	launchObsidian,
+	waitForWorkspace,
+	enablePlugin,
+	createTempVault,
+	dismissModals,
+} from "./launch.mjs";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const NOTE = "alpha/note.md";
+const BODY = ["first line of the note", "second line of the note", "third line of the note"].join(
+	"\n",
+);
+
+describe("agent mentions", () => {
+	let vault: { path: string; remove(): void };
+	let session: { page: any; close(): Promise<void> };
+	let page: any;
+
+	beforeAll(async () => {
+		vault = createTempVault({ [NOTE]: BODY });
+		session = await launchObsidian(vault.path);
+		page = session.page;
+		await waitForWorkspace(page);
+		await enablePlugin(page, "margin-comments");
+		await page.evaluate(async (note: string) => {
+			const file = window.app.vault.getAbstractFileByPath(note);
+			await window.app.workspace.getLeaf(false).openFile(file, { state: { mode: "source" } });
+		}, NOTE);
+		await page.waitForSelector(".workspace-leaf.mod-active .cm-editor", { timeout: 30000 });
+		await dismissModals(page);
+
+		await page.evaluate((note: string) => {
+			const w = window as any;
+			const plugin = w.app.plugins.plugins["margin-comments"];
+			w.sent = [];
+			w.alerts = [];
+			Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
+			w.Notification = class {
+				static permission = "granted";
+				constructor(title: string, options: { body?: string }) {
+					w.alerts.push([title, options.body]);
+				}
+				close() {}
+			};
+			w.app.workspace.on("margin-comments:mention", (event: any) => {
+				event.handle(async () => {
+					const comments = await plugin.storage.getCommentsForFile(note);
+					const saved = comments.find((c: any) => c.id === event.commentId);
+					if (!saved) throw Error("Not saved");
+					w.sent.push([event.agent, event.review, saved.content]);
+					await plugin.storage.saveComment({
+						...saved,
+						parentId: saved.parentId ?? saved.id,
+						id: crypto.randomUUID(),
+						author: event.agent,
+						content: "Synthetic answer",
+					});
+					return "posted";
+				});
+			});
+		}, NOTE);
+	}, 180000);
+	afterAll(async () => {
+		await session?.close();
+		vault?.remove();
+	});
+	it("completes a handle, saves before dispatch and opens the reply", async () => {
+		const gutters = await page.locator(".cm-gutters").boundingBox();
+		const line = await page.locator(".cm-line").nth(1).boundingBox();
+		await page.mouse.move(gutters.x + gutters.width / 2, line.y + line.height / 2);
+		await page.waitForSelector(".inline-comment-marker", { timeout: 5000 });
+		await page.mouse.click(gutters.x + gutters.width / 2, line.y + line.height / 2);
+		await page.waitForSelector(".inline-comment-composer", { timeout: 5000 });
+
+		const field = page.locator(".inline-comment-composer-input");
+		await field.fill("@");
+		expect(await page.locator(".inline-comment-agent-option").allTextContents()).toEqual([
+			"@Codex",
+			"@Claude",
+		]);
+		await field.evaluate((el: HTMLTextAreaElement) => {
+			el.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+			);
+		});
+		expect(await field.inputValue()).toBe("@Codex ");
+		await field.fill("@Codex Explain this");
+		expect(await page.locator(".inline-comment-agents").innerText()).toContain(
+			"selection and question",
+		);
+		await page.locator(".inline-comment-composer .mod-cta").click();
+		await page.locator(".notice button", { hasText: "View reply" }).click({ timeout: 8000 });
+		await page.waitForSelector(".inline-comment-card.is-selected", { timeout: 5000 });
+		const card = page.locator(".inline-comment-card").first();
+		await card.locator(".inline-comment-mention").waitFor({ timeout: 5000 });
+		expect(await card.locator(".inline-comment-mention").innerText()).toBe("@Codex");
+		expect(await card.innerText()).toContain("Synthetic answer");
+		expect(await page.evaluate(() => (window as any).alerts)).toEqual([
+			["Codex replied", "Open the comment in Obsidian."],
+		]);
+		const input = card.locator(".inline-comment-replybox-input");
+		await card.hover();
+		await input.click({ timeout: 5000 });
+		await input.fill("@cl");
+		await card.locator(".inline-comment-agent-option").click();
+		expect(await input.inputValue()).toBe("@Claude ");
+		await input.fill("@Claude review: focus");
+		expect(await card.locator(".inline-comment-agents").innerText()).toContain("entire note");
+		await card.locator(".inline-comment-send").click();
+		await page.waitForFunction(() => (window as any).sent.length === 2);
+		await page.evaluate(async (note: string) => {
+			const plugin = (window as any).app.plugins.plugins["margin-comments"];
+			const [root] = await plugin.storage.getCommentsForFile(note);
+			await plugin.editComment(root, "@Codex Edited");
+		}, NOTE);
+		expect(await page.evaluate(() => (window as any).sent)).toEqual([
+			["Codex", false, "@Codex Explain this"],
+			["Claude", true, "@Claude review: focus"],
+		]);
+	});
+});
