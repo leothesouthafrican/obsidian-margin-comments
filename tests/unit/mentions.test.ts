@@ -6,7 +6,67 @@ import {
 	authorAgent,
 	replyText,
 	quoteText,
+	fileQuery,
+	fileTokens,
+	fileChoices,
 } from "../../src/mentions";
+
+it("completes files alongside agent handles without interpreting code, headings or quotes", () => {
+	expect(fileQuery("@Codex see #vol")).toEqual({ start: 11, query: "vol" });
+	expect(fileQuery("[[My File")).toEqual({ start: 0, query: "My File" });
+	expect(fileQuery("#")).toEqual({ start: 0, query: "" });
+	for (const text of [
+		"x#tag",
+		"# Heading",
+		"#tag @cl",
+		"##",
+		"url/#part",
+		"> #vol",
+		"~~~\n#vol",
+		"![[",
+		"see [[File]]",
+		"ask `#vol",
+	]) {
+		expect(fileQuery(text)).toBeNull();
+	}
+	const text = "[[A @Claude]] and [[folder/Test|Title]]\n> [[ignore]]\n`[[code]]` ![[embed]]";
+	expect(fileTokens(text).map(({ start, end }) => text.slice(start, end))).toEqual([
+		"[[A @Claude]]",
+		"[[folder/Test|Title]]",
+	]);
+	expect(address(text)).toBeNull();
+	expect(replyText(text, "Codex")).toBe("@Codex " + text);
+});
+
+it("finds titles, paths and aliases and disambiguates names without embedding attachments", () => {
+	const paths = [
+		"A/Storage.md",
+		"B/Storage.md",
+		"Volume.pdf",
+		"Volumes.md",
+		"Old/Volume Groups.md",
+		".private/Volumes.md",
+		"Notes/a#b.md",
+	];
+	const files = paths.map((path) => ({ path, aliases: path === "Volumes.md" ? ["Disk"] : [] }));
+	const find = (query: string) => fileChoices(files, query).map((choice) => choice.insert);
+	expect(find("Storage")).toEqual(["[[A/Storage|Storage]]", "[[B/Storage|Storage]]"]);
+	expect(find("DISK")).toEqual(["[[Volumes]]"]);
+	expect(find("old/")).toEqual(["[[Volume Groups]]"]);
+	expect(find("pdf")).toEqual(["[[Volume.pdf]]"]);
+	expect(find("Volume")[0]).toBe("[[Volumes]]");
+	expect(find("")).toHaveLength(5);
+	expect(find("missing")).toEqual([]);
+	expect(
+		fileChoices(
+			[
+				{ path: "Root.md", aliases: [] },
+				{ path: "Folder/Root.md", aliases: [] },
+			],
+			"root",
+		).map((c) => c.insert),
+	).toContain("[[Root.md|Root]]");
+});
 
 it("matches handles in prose and distinguishes full-note requests", () => {
 	expect(address(" @codex: explain this")).toEqual({ agent: "Codex", review: false });

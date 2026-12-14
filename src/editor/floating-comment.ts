@@ -1,3 +1,4 @@
+import type { App } from "obsidian";
 import { attachMentions } from "../ui/mention-input";
 import { computePosition, visibleViewport, type AnchorRect } from "./floating-position";
 import { placeSheet, watchPlacement } from "./bottom-sheet";
@@ -5,6 +6,7 @@ import { keyIntent } from "../ui/key-intent";
 import { inBackground } from "../background";
 
 interface ComposerOptions {
+	app: App;
 	/** Screen rect of the text being commented on. */
 	anchorRect: AnchorRect;
 	/** Pre-filled body, for editing an existing comment. */
@@ -64,13 +66,13 @@ export class FloatingComposer {
 		const textarea = el.createEl("textarea", {
 			cls: "inline-comment-composer-input",
 			attr: {
-				placeholder: this.options.placeholder ?? "Write a comment…",
+				placeholder: this.options.placeholder ?? "Write a comment…  @ agent · # file",
 				"aria-label": "Comment body",
 			},
 		});
 		textarea.value = this.options.initialValue ?? "";
 		this.textarea = textarea;
-		attachMentions(textarea, () => this.position());
+		attachMentions(textarea, this.options.app, () => this.position());
 
 		const actions = el.createDiv({ cls: "inline-comment-composer-actions" });
 		const cancel = actions.createEl("button", { text: "Cancel", cls: "inline-comment-btn" });

@@ -98,6 +98,8 @@ Markers stay visible without hover, controls are sized for a thumb, and threads 
 
 ### With AI agents
 
+Type `#` or `[[` in a comment, reply or edit to find a vault file by name, alias or folder. Choose a result with the arrow keys and Tab or Enter, or click it. A saved file mention is a clickable wikilink. A link alone never selects an agent.
+
 **Agent mentions in this fork** require a [local adapter](docs/mentions.md) for delivery. Type `@` anywhere in a question, including an edit. Choose Codex or Claude with Tab, Enter or a click. A plain follow-up addresses the last agent who answered. Click the × to keep it local, or use Reply or Quote on a particular message. A contextual adapter can share the note and thread with the selected provider and look up related notes. Choose **View reply** to open the thread. Without an adapter the comment stays saved locally.
 
 Comments are plain JSON in a documented format, so an AI agent such as Claude Code, or any script, can read your open threads, reply to them and resolve them. Obsidian picks up the change while it is open. Your notes stay clean: nothing is written into the Markdown for the agent to find. The [agent contract](docs/agent-contract.md) describes the files and how to write them safely.
