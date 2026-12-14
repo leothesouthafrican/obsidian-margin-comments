@@ -1,13 +1,36 @@
-import { address, mentionToken, candidates, replyText, type Agent } from "../mentions";
+import { parseFrontMatterAliases, type App } from "obsidian";
+import {
+	address,
+	mentionToken,
+	candidates,
+	replyText,
+	fileTokens,
+	fileQuery,
+	fileChoices,
+	type Choice,
+	type Agent,
+} from "../mentions";
 
-// A textarea has one text style. An inert mirror tints only the token under
-// the caret and leaves native selection, undo, IME and screen readers intact.
+// The inert mirror tints mentions while keeping native selection, undo and IME.
 function highlightDraft(input: HTMLTextAreaElement): void {
 	let layer: HTMLElement | undefined;
 	let observer: ResizeObserver | undefined;
 	function paint() {
 		const token = mentionToken(input.value);
-		if (!token || !input.isConnected || !input.clientWidth) {
+		const marks = fileTokens(input.value).map(({ start, end }) => ({
+			start,
+			end,
+			cls: "inline-comment-file-ink",
+		}));
+		if (token) {
+			const start = token.index + token[0].indexOf("@");
+			marks.push({
+				start,
+				end: start + token[1].length + 1,
+				cls: "inline-comment-agent-ink",
+			});
+		}
+		if (!marks.length || !input.isConnected || !input.clientWidth) {
 			layer?.remove();
 			layer = undefined;
 			return;
@@ -34,12 +57,14 @@ function highlightDraft(input: HTMLTextAreaElement): void {
 			direction: css.direction,
 			textAlign: css.textAlign,
 		});
-		const start = token.index + token[0].indexOf("@");
-		const end = start + token[1].length + 1;
 		layer.empty();
-		layer.appendText(input.value.slice(0, start));
-		layer.createSpan({ text: input.value.slice(start, end) });
-		layer.appendText(input.value.slice(end) + " ");
+		let cursor = 0;
+		for (const { start, end, cls } of marks.sort((a, b) => a.start - b.start)) {
+			layer.appendText(input.value.slice(cursor, start));
+			layer.createSpan({ cls, text: input.value.slice(start, end) });
+			cursor = end;
+		}
+		layer.appendText(input.value.slice(cursor) + " ");
 		layer.scrollTop = input.scrollTop;
 		layer.scrollLeft = input.scrollLeft;
 	}
@@ -59,6 +84,7 @@ function highlightDraft(input: HTMLTextAreaElement): void {
 
 export function attachMentions(
 	input: HTMLTextAreaElement,
+	app: App,
 	reposition?: () => void,
 	previous?: string,
 ): () => void {
@@ -68,18 +94,24 @@ export function attachMentions(
 	panel.id = id;
 	input.setAttribute("aria-controls", id);
 	input.setAttribute("aria-autocomplete", "list");
+	input.setAttribute("aria-description", "Type @ for agents or # for files.");
 	let selected = 0;
-	let choices: string[] = [];
-	function choose(name: string) {
-		const end = input.selectionStart;
-		const start = input.value.lastIndexOf("@", end - 1);
-		if (start < 0) return;
-		input.setRangeText("@" + name + " ", start, end, "end");
+	let choices: Choice[] = [];
+	let start = 0;
+	let end = 0;
+	let files: Parameters<typeof fileChoices>[0] | undefined;
+	function choose(choice: Choice) {
+		if (input.selectionStart !== end || input.selectionEnd !== end) return;
+		const after = input.value.slice(end);
+		const close = choice.path && after.startsWith("]]") ? 2 : 0;
+		const space = /^[\s,.:;?!)]/.test(after.slice(close)) ? "" : " ";
+		input.setRangeText(choice.insert + space, start, end + close, "end");
 		input.focus();
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	}
 	function draw() {
 		panel.empty();
+		panel.removeClass("is-file-picker");
 		input.removeAttribute("aria-activedescendant");
 		panel.hide();
 		const implicit = input.dataset.recipient as Agent | undefined;
@@ -96,6 +128,19 @@ export function attachMentions(
 							? "Review · note, thread and vault lookup"
 							: "Note, thread and vault lookup",
 			});
+			const refs = fileTokens(input.value);
+			if (refs.length) {
+				const notes = new Set(
+					refs
+						.map((ref) => app.metadataCache.getFirstLinkpathDest(ref.target, ""))
+						.filter((f) => f?.extension === "md"),
+				);
+				panel.createSpan({
+					text: notes.size
+						? "+ " + notes.size + (notes.size === 1 ? " linked note" : " linked notes")
+						: "Links only",
+				});
+			}
 			if (implicit && !address(input.value)) {
 				const remove = panel.createEl("button", {
 					cls: "clickable-icon",
@@ -117,34 +162,70 @@ export function attachMentions(
 		} else if (choices.length) {
 			panel.show();
 			panel.setAttribute("role", "listbox");
-			choices.forEach((name, index) => {
+			if (choices[0].path) panel.addClass("is-file-picker");
+			choices.forEach((choice, index) => {
 				const item = panel.createDiv({
 					cls: "inline-comment-agent-option",
-					text: "@" + name,
+					text: choice.label,
 					attr: {
 						role: "option",
 						id: id + "-" + index,
 						"aria-selected": String(index === selected),
 					},
 				});
+				if (choice.path) {
+					item.title = choice.path;
+					item.createEl("small", {
+						text: choice.path.endsWith(".md")
+							? choice.path
+							: choice.path + " · link only",
+					});
+				}
 				if (index === selected) input.setAttribute("aria-activedescendant", item.id);
 				item.addEventListener("mousedown", (e) => e.preventDefault());
 				item.addEventListener("click", (e) => {
 					e.stopPropagation();
-					choose(name);
+					choose(choice);
 				});
 			});
+			const active = panel.children[selected] as HTMLElement;
+			if (choices[0].path) panel.scrollTop = active.offsetTop - panel.clientHeight / 2;
 		}
 		reposition?.();
 	}
 	function update() {
 		selected = 0;
-		choices = address(input.value)
-			? []
-			: candidates(input.value.slice(0, input.selectionStart));
+		end = input.selectionStart;
+		const before = end === input.selectionEnd ? input.value.slice(0, end) : "";
+		const part = fileQuery(before);
+		if (part) {
+			files ??= app.vault.getFiles().map((file) => ({
+				path: file.path,
+				aliases:
+					file.extension === "md"
+						? (parseFrontMatterAliases(
+								app.metadataCache.getFileCache(file)?.frontmatter ?? null,
+							) ?? [])
+						: [],
+			}));
+			start = part.start;
+			choices = fileChoices(files, part.query);
+		} else {
+			files = undefined;
+			start = before.lastIndexOf("@");
+			choices = address(input.value)
+				? []
+				: candidates(before).map((name) => ({ label: "@" + name, insert: "@" + name }));
+		}
 		draw();
 	}
 	input.addEventListener("input", update);
+	input.addEventListener("selectionchange", () => {
+		if (choices.length && (input.selectionStart !== end || input.selectionEnd !== end)) {
+			choices = [];
+			draw();
+		}
+	});
 	highlightDraft(input);
 	input.addEventListener("keydown", (event) => {
 		if (

@@ -1,5 +1,6 @@
 import { styleMention } from "./mention-input";
-import { MarkdownRenderer, type App, type Component } from "obsidian";
+import { Keymap, MarkdownRenderer, parseLinktext, type App, type Component } from "obsidian";
+import { inBackground } from "../background";
 import {
 	CSS_VALUE_ATTRIBUTES,
 	DROPPED,
@@ -159,6 +160,23 @@ export async function renderCommentBody(
 		target.appendChild(target.ownerDocument.importNode(node, true));
 	}
 	styleMention(target, body);
+	// Imported links have lost the renderer's handlers. Resolve against the commented
+	// note and stop the card's own navigation, without creating any missing targets.
+	for (const link of Array.from(
+		target.querySelectorAll<HTMLAnchorElement>("a.internal-link[data-href]"),
+	)) {
+		component.registerDomEvent(link, "click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			const ref = link.dataset.href;
+			if (!ref || !app.metadataCache.getFirstLinkpathDest(parseLinktext(ref).path, filePath))
+				return;
+			inBackground(
+				"open a linked file",
+				app.workspace.openLinkText(ref, filePath, Keymap.isModEvent(event)),
+			);
+		});
+	}
 	rewire(target, component);
 }
 

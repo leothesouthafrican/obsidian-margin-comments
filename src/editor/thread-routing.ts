@@ -236,6 +236,7 @@ export class ThreadRouting {
 
 		this.composer?.close();
 		this.composer = new FloatingComposer({
+			app: this.host.app,
 			anchorRect,
 			sheet: this.host.sheet(),
 			onSubmit: (content) => this.createComment(view, filePath, from, to, content),

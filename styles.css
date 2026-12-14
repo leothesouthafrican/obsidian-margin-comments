@@ -1157,3 +1157,31 @@
 	opacity: 0.26;
 	border-radius: var(--radius-s);
 }
+.inline-comment-ink .inline-comment-file-ink {
+	background-color: var(--text-success);
+}
+.inline-comment-agents.is-file-picker {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 2px;
+	max-height: min(12em, 30vh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.inline-comment-agents.is-file-picker .inline-comment-agent-option {
+	display: flex;
+	align-items: baseline;
+	gap: 0.7em;
+	overflow-wrap: anywhere;
+}
+.inline-comment-agent-option small {
+	margin-left: auto;
+	opacity: 0.78;
+	min-width: 20%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	direction: rtl;
+	text-align: right;
+}

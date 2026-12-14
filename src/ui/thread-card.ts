@@ -272,7 +272,7 @@ export function renderThreadCard(
 				.reverse()
 				.map((c) => authorAgent(c.author))
 				.find(Boolean) ?? null);
-	const replyTo = renderReplyBox(card, thread.root, actions, options, lastAgent);
+	const replyTo = renderReplyBox(card, thread.root, actions, options, lastAgent, app);
 	return card;
 }
 
@@ -347,7 +347,7 @@ function renderComment(
 	iconButton(buttons, {
 		icon: "pencil",
 		label: `Edit ${subject}`,
-		onClick: () => startEditing(parent, body, showMore, comment, actions),
+		onClick: () => startEditing(parent, body, showMore, comment, actions, app),
 	});
 	iconButton(buttons, {
 		icon: "trash-2",
@@ -389,7 +389,7 @@ function renderComment(
 	// `save` uses to decline a no-op edit. Without it, a press in the note commits
 	// the edit and then this reopened the box on the repaint that followed (#114).
 	if (draft !== undefined && draft !== comment.content) {
-		startEditing(parent, body, showMore, comment, actions, draft);
+		startEditing(parent, body, showMore, comment, actions, app, draft);
 	}
 }
 
@@ -444,6 +444,7 @@ function renderReplyBox(
 	actions: ThreadActions,
 	options: CardOptions,
 	recipient: Agent | null,
+	app: App,
 ): (target: Comment, quote?: string) => void {
 	const toggle = options.touch
 		? card.createEl("button", { cls: "inline-comment-reply-toggle", text: "Reply" })
@@ -457,7 +458,7 @@ function renderReplyBox(
 	input.dataset.rootId = root.id;
 	input.dataset.recipient = options.drafts?.recipient ?? recipient ?? "";
 	if (options.drafts?.recipient !== undefined) input.dataset.chosen = "true";
-	const updateMention = attachMentions(input);
+	const updateMention = attachMentions(input, app);
 
 	const send = box.createEl("button", {
 		cls: "inline-comment-send",
@@ -567,6 +568,7 @@ function startEditing(
 	showMore: HTMLElement,
 	comment: Comment,
 	actions: ThreadActions,
+	app: App,
 	draft?: string,
 ): void {
 	if (parent.querySelector(".inline-comment-editor")) return;
@@ -590,7 +592,7 @@ function startEditing(
 	textarea.value = draft ?? comment.content;
 	// So a repaint can find this box's text and say which comment it belongs to.
 	textarea.dataset.commentId = comment.id;
-	attachMentions(textarea, undefined, comment.content);
+	attachMentions(textarea, app, undefined, comment.content);
 
 	let onOutsidePress: ((event: MouseEvent) => void) | null = null;
 

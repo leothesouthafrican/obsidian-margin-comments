@@ -1,5 +1,9 @@
 # Connecting a local agent
 
+Type `#` or `[[` for files. Search by title, folder or note alias. Use ↑ and ↓ to choose, Tab or Enter to insert, and Escape to dismiss. For example, type `@Codex Use #vol` and select Volumes. The comment saves as `@Codex Use [[Volumes]]`. Choose several files by repeating the shortcut. Duplicate names show their folders. A saved link opens the file from the comment.
+
+The local adapter can include excerpts from Markdown links in the new question, including manually typed wikilinks. Attachments are links only. Links in a comment alone do not request delivery. Check the recipient chip on a follow-up because it can already be addressed.
+
 Type `@` anywhere in ordinary comment text, including on a new line. Choose a suggestion with Tab, Enter or a click. Escape dismisses the picker. The first recognized handle wins. Email addresses, Markdown blockquotes and code examples stay ordinary text.
 
 A plain follow-up suggests the last agent who answered. The chip shows who will receive it. Click × to keep the draft local or type another handle to override it. **Reply** targets a particular author. **Quote** copies selected text from their message or the whole message into a blockquote. Write your question on the blank line below. Replies remain in one flat thread.
